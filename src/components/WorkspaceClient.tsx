@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo, type FormEvent, type ChangeEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useLang } from "@/components/LanguageProvider";
@@ -14,6 +15,7 @@ import SyncMobileTeamTab from "@/components/SyncMobileTeamTab";
 import type {
   AgroRole,
   AuditLogRecord,
+  EnabledModules,
   FieldRecord,
   FleetRecord,
   HarvestRecord,
@@ -38,6 +40,7 @@ interface OfflineNote {
 }
 
 const OFFLINE_KEY = "lan_offline_scouting_queue";
+const ALL_MODULES: EnabledModules = { fields: true, operations: true, harvest: true, fleet: true, sync: true };
 
 export default function WorkspaceClient() {
   const { lang, setLang, t } = useLang();
@@ -48,6 +51,7 @@ export default function WorkspaceClient() {
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [userEmail, setUserEmail] = useState("");
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [tenants, setTenants] = useState<TenantRecord[]>([]);
   const [tenantId, setTenantId] = useState<string | null>(null);
   const [tab, setTab] = useState<WorkspaceTab>("dashboard");
@@ -70,9 +74,6 @@ export default function WorkspaceClient() {
   const [offlineCount, setOfflineCount] = useState(0);
 
   // Forms
-  const [entName, setEntName] = useState("");
-  const [entEdrpou, setEntEdrpou] = useState("");
-
   const [fName, setFName] = useState("");
   const [fCrop, setFCrop] = useState("Corn");
   const [fHybrid, setFHybrid] = useState("");
@@ -177,11 +178,27 @@ export default function WorkspaceClient() {
       return;
     }
     setUserEmail(user.email || "");
-    const { data: tData } = await supabase.from("tenants").select("id, name, edrpou").order("created_at");
+
+    try {
+      const meRes = await fetch("/api/admin/me");
+      const me = (await meRes.json()) as { isSuperAdmin: boolean };
+      setIsSuperAdmin(Boolean(me.isSuperAdmin));
+    } catch {
+      setIsSuperAdmin(false);
+    }
+
+    const { data: tData } = await supabase
+      .from("tenants")
+      .select("id, name, edrpou, is_active, max_hectares, enabled_modules, admin_notes")
+      .order("created_at");
+
     if (tData && tData.length > 0) {
       const list = tData as TenantRecord[];
       setTenants(list);
-      const active = tenantId || list[0].id;
+      const params = new URLSearchParams(window.location.search);
+      const requestedTid = params.get("tenant");
+      const matched = requestedTid && list.find((item) => item.id === requestedTid);
+      const active = matched ? matched.id : tenantId || list[0].id;
       setTenantId(active);
       await loadAll(active);
     }
@@ -197,6 +214,9 @@ export default function WorkspaceClient() {
   useEffect(() => {
     bootstrap();
   }, [bootstrap]);
+
+  const activeTenant = tenants.find((item) => item.id === tenantId) || null;
+  const enabledMods: EnabledModules = activeTenant?.enabled_modules || ALL_MODULES;
 
   const flash = (msg: string) => {
     setStatusBanner(msg);
@@ -217,27 +237,6 @@ export default function WorkspaceClient() {
 
   const logAudit = async (tid: string, action: string) => {
     await supabase.from("audit_logs").insert({ tenant_id: tid, actor_email: userEmail, action });
-  };
-
-  // --- CRUD HANDLERS ---
-  const handleCreateEnterprise = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!entName.trim()) return;
-    const { data, error } = await supabase.rpc("create_tenant_with_owner", {
-      p_name: entName.trim(),
-      p_edrpou: entEdrpou.trim() || null,
-    });
-    if (error) {
-      flash(error.message);
-      return;
-    }
-    setEntName("");
-    setEntEdrpou("");
-    setModal(null);
-    if (typeof data === "string") {
-      setTenantId(data);
-    }
-    await bootstrap();
   };
 
   const handleSeedDemo = async () => {
@@ -272,20 +271,32 @@ export default function WorkspaceClient() {
   const handleAddField = async (e: FormEvent) => {
     e.preventDefault();
     if (!tenantId) return;
+    const nextArea = Number(fArea) || 0;
+    const currentHa = fields.reduce((s, f) => s + Number(f.area_ha || 0), 0);
+    const limitHa = Number(activeTenant?.max_hectares || 0);
+    if (!isSuperAdmin && limitHa > 0 && currentHa + nextArea > limitHa) {
+      flash(
+        uk
+          ? `Перевищено ліміт тарифу (${limitHa} га). Зверніться до адміністратора платформи.`
+          : `Plan hectare limit (${limitHa} ha) exceeded. Contact platform admin.`
+      );
+      return;
+    }
+
     const { error } = await supabase.from("fields").insert({
       tenant_id: tenantId,
       code: "F-" + Math.floor(100 + Math.random() * 900),
       name: fName.trim() || "New Field",
       crop: fCrop,
       hybrid: fHybrid.trim() || null,
-      area_ha: Number(fArea) || 0,
+      area_ha: nextArea,
       geojson: fGeojson,
     });
     if (error) {
       flash(error.message);
       return;
     }
-    await logAudit(tenantId, `Added field: ${fName} (${fArea} ha)`);
+    await logAudit(tenantId, `Added field: ${fName} (${nextArea} ha)`);
     setFName("");
     setFHybrid("");
     setFGeojson(null);
@@ -512,35 +523,54 @@ export default function WorkspaceClient() {
     );
   }
 
-  // First-run Enterprise Creation
+  // No Enterprise Assigned (or Suspended) — Regular users CANNOT self-create!
   if (!tenantId) {
     return (
       <div className="min-h-screen bg-obsidian text-bone flex items-center justify-center p-4">
-        <form onSubmit={handleCreateEnterprise} className="w-full max-w-md p-7 rounded-2xl bg-surface border border-white/10 space-y-4">
-          <div className="w-10 h-10 rounded-xl bg-volt text-obsidian font-extrabold flex items-center justify-center">L</div>
-          <h1 className="text-2xl font-bold">{t("create_ent_title")}</h1>
-          <p className="text-xs text-muted leading-relaxed">{t("create_ent_desc")}</p>
-          <input
-            required
-            value={entName}
-            onChange={(e) => setEntName(e.target.value)}
-            placeholder={t("ent_name_ph")}
-            className="w-full rounded-xl bg-obsidian border border-white/15 px-3.5 py-2.5 text-sm outline-none focus:border-volt"
-          />
-          <input
-            value={entEdrpou}
-            onChange={(e) => setEntEdrpou(e.target.value)}
-            placeholder={t("ent_edrpou_ph")}
-            className="w-full rounded-xl bg-obsidian border border-white/15 px-3.5 py-2.5 text-sm outline-none focus:border-volt"
-          />
-          {statusBanner && <div className="text-xs text-rose-400">{statusBanner}</div>}
-          <button className="w-full py-3 rounded-xl bg-volt text-obsidian font-semibold text-sm hover:brightness-110 transition">
-            {t("save")} →
+        <div className="w-full max-w-md p-7 rounded-2xl bg-surface border border-white/10 space-y-4 text-center">
+          <div className="w-10 h-10 mx-auto rounded-xl bg-volt text-obsidian font-extrabold flex items-center justify-center">L</div>
+          {isSuperAdmin ? (
+            <>
+              <h1 className="text-xl font-bold">{uk ? "Підприємств ще не створено" : "No Enterprises Provisioned Yet"}</h1>
+              <p className="text-xs text-muted">
+                {uk
+                  ? "Перейдіть у Супер-адмін панель, щоб створити перше підприємство, налаштувати модулі та видати доступи."
+                  : "Open the Super Admin Console to provision your first enterprise, configure modules, and issue logins."}
+              </p>
+              <Link
+                href="/admin"
+                className="inline-block w-full py-3 rounded-xl bg-volt text-obsidian font-semibold text-sm hover:brightness-110 transition"
+              >
+                🛡️ {uk ? "Відкрити Супер-адмін панель (/admin)" : "Open Super Admin Console (/admin)"}
+              </Link>
+            </>
+          ) : (
+            <>
+              <h1 className="text-xl font-bold">{uk ? "Очікування активації доступу" : "Awaiting Administrator Activation"}</h1>
+              <p className="text-xs text-muted leading-relaxed">
+                {uk
+                  ? "Ваш акаунт ще не прив'язаний до активного підприємства або доступ тимчасово призупинено. Зверніться до адміністратора платформи ЛАН."
+                  : "Your account is not assigned to an active enterprise or access is currently suspended. Please contact the LAN platform administrator."}
+              </p>
+              <div className="text-xs font-mono text-volt">{userEmail}</div>
+            </>
+          )}
+          <button type="button" onClick={handleSignOut} className="w-full py-2.5 rounded-xl border border-white/15 text-xs text-muted hover:text-bone">
+            {t("logout")}
           </button>
-        </form>
+        </div>
       </div>
     );
   }
+
+  const sidebarItems: [WorkspaceTab, string, boolean][] = [
+    ["dashboard", t("tab_dash"), true],
+    ["fields", t("tab_fields"), enabledMods.fields !== false],
+    ["operations", t("tab_ops"), enabledMods.operations !== false],
+    ["harvest", t("tab_harvest"), enabledMods.harvest !== false],
+    ["fleet", t("tab_fleet"), enabledMods.fleet !== false],
+    ["sync", t("tab_sync"), enabledMods.sync !== false],
+  ];
 
   return (
     <div className="min-h-screen bg-obsidian text-bone flex flex-col">
@@ -548,26 +578,35 @@ export default function WorkspaceClient() {
       <header className="h-16 border-b border-white/10 bg-surface px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-volt text-obsidian font-extrabold flex items-center justify-center">L</div>
-          <select
-            value={tenantId}
-            onChange={(e) => {
-              setTenantId(e.target.value);
-              setSelectedFieldId(null);
-              loadAll(e.target.value);
-            }}
-            className="rounded-lg bg-obsidian border border-white/15 px-3 py-1.5 text-xs font-mono"
-          >
-            {tenants.map((tn) => (
-              <option key={tn.id} value={tn.id}>{tn.name}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => setModal("tenant")}
-            className="px-2.5 py-1.5 rounded-lg border border-white/15 text-xs font-mono text-volt hover:border-volt"
-          >
-            + Enterprise
-          </button>
+          {tenants.length > 1 ? (
+            <select
+              value={tenantId}
+              onChange={(e) => {
+                setTenantId(e.target.value);
+                setSelectedFieldId(null);
+                setTab("dashboard");
+                loadAll(e.target.value);
+              }}
+              className="rounded-lg bg-obsidian border border-white/15 px-3 py-1.5 text-xs font-mono"
+            >
+              {tenants.map((tn) => (
+                <option key={tn.id} value={tn.id}>
+                  {tn.name} {tn.is_active === false ? "(SUSPENDED)" : ""}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="font-semibold text-sm">{activeTenant?.name}</span>
+          )}
+
+          {isSuperAdmin && (
+            <Link
+              href="/admin"
+              className="px-3 py-1.5 rounded-lg bg-volt/15 border border-volt/40 text-xs font-mono text-volt hover:bg-volt/25 transition"
+            >
+              🛡️ {uk ? "Супер-адмінка" : "Super Admin"}
+            </Link>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
@@ -589,29 +628,22 @@ export default function WorkspaceClient() {
       )}
 
       <div className="flex-1 flex flex-col lg:flex-row">
-        {/* Sidebar */}
+        {/* Sidebar (respects Super Admin module configuration) */}
         <aside className="lg:w-64 border-b lg:border-b-0 lg:border-r border-white/10 bg-surface/40 p-3 flex lg:flex-col gap-1.5 overflow-x-auto">
-          {(
-            [
-              ["dashboard", t("tab_dash")],
-              ["fields", t("tab_fields")],
-              ["operations", t("tab_ops")],
-              ["harvest", t("tab_harvest")],
-              ["fleet", t("tab_fleet")],
-              ["sync", t("tab_sync")],
-            ] as [WorkspaceTab, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`text-left px-3.5 py-2.5 rounded-xl text-sm whitespace-nowrap transition ${
-                tab === id ? "bg-volt text-obsidian font-semibold" : "text-muted hover:bg-surface2 hover:text-bone"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          {sidebarItems
+            .filter(([, , enabled]) => enabled)
+            .map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`text-left px-3.5 py-2.5 rounded-xl text-sm whitespace-nowrap transition ${
+                  tab === id ? "bg-volt text-obsidian font-semibold" : "text-muted hover:bg-surface2 hover:text-bone"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
         </aside>
 
         {/* Main Content */}
@@ -689,20 +721,6 @@ export default function WorkspaceClient() {
       </div>
 
       {/* ================= MODALS ================= */}
-      {modal === "tenant" && (
-        <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateEnterprise} className="w-full max-w-md p-6 rounded-2xl bg-surface border border-white/10 space-y-3">
-            <h3 className="font-bold text-lg">+ Enterprise</h3>
-            <input required value={entName} onChange={(e) => setEntName(e.target.value)} placeholder={t("ent_name_ph")} className="w-full rounded-xl bg-obsidian border border-white/15 px-3 py-2 text-sm" />
-            <input value={entEdrpou} onChange={(e) => setEntEdrpou(e.target.value)} placeholder={t("ent_edrpou_ph")} className="w-full rounded-xl bg-obsidian border border-white/15 px-3 py-2 text-sm" />
-            <div className="flex gap-2 pt-2">
-              <button type="button" onClick={() => setModal(null)} className="flex-1 py-2.5 rounded-xl border border-white/15 text-xs">{t("cancel")}</button>
-              <button className="flex-1 py-2.5 rounded-xl bg-volt text-obsidian font-semibold text-xs">{t("save")}</button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {modal === "field" && (
         <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
           <form onSubmit={handleAddField} className="w-full max-w-md p-6 rounded-2xl bg-surface border border-white/10 space-y-3">

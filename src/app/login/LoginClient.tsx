@@ -10,7 +10,6 @@ export default function LoginClient() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -20,20 +19,20 @@ export default function LoginClient() {
     e.preventDefault();
     setLoading(true);
     setMsg(null);
-    if (mode === "signin") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setMsg(error.message);
-      else router.push("/app");
-    } else {
-      const { error } = await supabase.auth.signUp({ email, password });
-      if (error) setMsg(error.message);
-      else {
-        setMsg(
-          lang === "uk"
-            ? "Акаунт створено! Перевірте пошту або натисніть «Увійти» (якщо підтвердження email вимкнено)."
-            : "Account created! Check your email or switch to Sign In."
-        );
-      }
+
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setMsg(error.message);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const meRes = await fetch("/api/admin/me");
+      const me = (await meRes.json()) as { isSuperAdmin: boolean };
+      router.push(me.isSuperAdmin ? "/admin" : "/app");
+    } catch {
+      router.push("/app");
     }
     setLoading(false);
   }
@@ -76,28 +75,20 @@ export default function LoginClient() {
               placeholder="••••••••"
             />
           </div>
-          {msg && <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">{msg}</div>}
+          {msg && <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">{msg}</div>}
           <button
             disabled={loading}
             className="w-full py-3 rounded-xl bg-volt text-obsidian font-semibold text-sm hover:brightness-110 transition disabled:opacity-50"
           >
-            {loading ? "..." : mode === "signin" ? t("cta_login") : t("cta_start")}
+            {loading ? "..." : t("cta_login")}
           </button>
         </form>
 
-        <button
-          type="button"
-          onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-          className="w-full text-center text-xs text-muted hover:text-volt transition"
-        >
-          {mode === "signin"
-            ? lang === "uk"
-              ? "Немає акаунту? Зареєструватися"
-              : "No account yet? Create one"
-            : lang === "uk"
-            ? "Вже є акаунт? Увійти"
-            : "Already have an account? Sign in"}
-        </button>
+        <p className="text-center text-xs text-muted leading-relaxed">
+          {lang === "uk"
+            ? "Підключення нових підприємств та видачу доступів здійснює адміністратор платформи ЛАН."
+            : "Enterprise provisioning and user accounts are managed by the LAN platform administrator."}
+        </p>
       </div>
     </div>
   );

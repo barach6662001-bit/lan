@@ -1,9 +1,28 @@
 export type AgroRole = "owner" | "agronomist" | "cfo" | "storekeeper" | "fleet_manager";
 
+export interface EnabledModules {
+  fields: boolean;
+  operations: boolean;
+  harvest: boolean;
+  fleet: boolean;
+  sync: boolean;
+}
+
 export interface TenantRecord {
   id: string;
   name: string;
   edrpou?: string | null;
+  is_active?: boolean;
+  max_hectares?: number;
+  enabled_modules?: EnabledModules | null;
+  admin_notes?: string | null;
+  created_at?: string;
+}
+
+export interface AdminTenantSummary extends TenantRecord {
+  fields_count: number;
+  total_ha: number;
+  members: MemberRecord[];
 }
 
 export interface MemberRecord {
