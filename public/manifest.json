@@ -1,0 +1,8 @@
+{
+  "name": "LAN / \u041b\u0410\u041d \u2014 Enterprise Agro-OS",
+  "short_name": "LAN OS",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#090D0B",
+  "theme_color": "#CEFA4D"
+}

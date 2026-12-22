@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  background-color: #090D0B;
+  color: #F3F3EC;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+
+.leaflet-container {
+  background: #090D0B !important;
+  border-radius: 16px;
+}
