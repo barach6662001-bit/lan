@@ -2,14 +2,47 @@
 @tailwind components;
 @tailwind utilities;
 
-html,
-body {
-  background-color: #090D0B;
-  color: #F3F3EC;
-  font-family: Inter, system-ui, -apple-system, sans-serif;
+
+:root {
+  --bg-canvas: #f4f6f3;
+  --bg-card: #ffffff;
+  --bg-card2: #f0f3ee;
+  --text-ink: #0f172a;
+  --text-muted: #5b6778;
+  --border-line: #dce3dc;
 }
 
-.leaflet-container {
-  background: #090D0B !important;
-  border-radius: 16px;
+.dark {
+  --bg-canvas: #0b0f0d;
+  --bg-card: #131916;
+  --bg-card2: #1b241f;
+  --text-ink: #f1f5f3;
+  --text-muted: #94a39b;
+  --border-line: rgba(255, 255, 255, 0.1);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keep Leaflet map strictly contained inside its stacking context so modals NEVER hide behind it */
+.lan-map-shell {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+}
+
+.lan-map-shell .leaflet-container {
+  z-index: 1 !important;
+  font-family: inherit;
+}
+
+.lan-map-shell .leaflet-pane,
+.lan-map-shell .leaflet-top,
+.lan-map-shell .leaflet-bottom {
+  z-index: 10 !important;
 }

@@ -27,7 +27,6 @@ export async function verifySuperAdmin() {
   const emailLower = user.email.toLowerCase().trim();
   const service = getServiceClient();
 
-  // Check 1: optional Vercel env SUPER_ADMIN_EMAIL (comma-separated list supported)
   const envAdmins = (process.env.SUPER_ADMIN_EMAIL || "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -37,7 +36,6 @@ export async function verifySuperAdmin() {
     return { user, email: emailLower, service };
   }
 
-  // Check 2: public.platform_admins table in Supabase
   const { data } = await service
     .from("platform_admins")
     .select("email")

@@ -22,7 +22,6 @@ export async function POST(req: NextRequest) {
   const targetEmail = body.email.trim().toLowerCase();
   const role: AgroRole = body.role || "owner";
 
-  // Check if auth user already exists
   const { data: listed } = await ctx.service.auth.admin.listUsers({ perPage: 1000 });
   let userId = listed?.users?.find((u) => u.email?.toLowerCase() === targetEmail)?.id || null;
   let createdNew = false;
@@ -30,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (!userId) {
     if (!body.password || body.password.length < 6) {
       return NextResponse.json(
-        { error: "New user requires a password of at least 6 characters" },
+        { error: "Новому користувачу потрібен пароль мінімум 6 символів" },
         { status: 400 }
       );
     }
@@ -45,7 +44,6 @@ export async function POST(req: NextRequest) {
     userId = created.user.id;
     createdNew = true;
   } else if (body.password && body.password.length >= 6) {
-    // Allow Super Admin to optionally reset user's password when updating
     await ctx.service.auth.admin.updateUserById(userId, {
       password: body.password,
       email_confirm: true,

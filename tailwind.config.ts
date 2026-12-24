@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",
   content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
@@ -9,16 +10,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        obsidian: "#090D0B",
-        surface: "#111815",
-        surface2: "#17211C",
-        volt: "#CEFA4D",
-        bone: "#F3F3EC",
-        muted: "#8A9990",
+        canvas: "var(--bg-canvas)",
+        card: "var(--bg-card)",
+        card2: "var(--bg-card2)",
+        ink: "var(--text-ink)",
+        muted: "var(--text-muted)",
+        line: "var(--border-line)",
+        brand: {
+          DEFAULT: "#15803D",
+          dark: "#14532D",
+          light: "#DCFCE7",
+          volt: "#B9F227",
+        },
+      },
+      boxShadow: {
+        soft: "0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(15, 23, 42, 0.04)",
+        card: "0 2px 8px rgba(15, 23, 42, 0.06)",
       },
     },
   },
   plugins: [],
 };
-
 export default config;

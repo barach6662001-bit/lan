@@ -2,6 +2,6 @@ import WorkspaceClient from "@/components/WorkspaceClient";
 
 export const dynamic = "force-dynamic";
 
-export default function AgroAppPage() {
+export default function AppPage() {
   return <WorkspaceClient />;
 }

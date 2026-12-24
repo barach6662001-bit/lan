@@ -1,150 +1,271 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import type LType from "leaflet";
 import type { FieldRecord } from "@/types/agro";
+import { buildPolygonGeoJson } from "@/lib/geo";
+import { CROP_COLORS } from "@/lib/techCards";
 
 interface FieldMapProps {
   fields: FieldRecord[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
+  selectedFieldId: string | null;
+  onSelectField: (id: string) => void;
+  drawMode: boolean;
+  onFinishDraw: (geojson: Record<string, unknown>, areaHa: number) => void;
+  onCancelDraw: () => void;
+  lang: "uk" | "en";
 }
 
-export default function FieldMap({ fields, selectedId, onSelect }: FieldMapProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const groupRef = useRef<L.LayerGroup | null>(null);
-  const satLayerRef = useRef<L.TileLayer | null>(null);
-  const osmLayerRef = useRef<L.TileLayer | null>(null);
-  const [basemap, setBasemap] = useState<"sat" | "osm">("sat");
+export default function FieldMap({
+  fields,
+  selectedFieldId,
+  onSelectField,
+  drawMode,
+  onFinishDraw,
+  onCancelDraw,
+  lang,
+}: FieldMapProps) {
+  const uk = lang === "uk";
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<LType.Map | null>(null);
+  const leafletRef = useRef<typeof LType | null>(null);
+  const fieldLayerRef = useRef<LType.LayerGroup | null>(null);
+  const drawLayerRef = useRef<LType.LayerGroup | null>(null);
+  const baseTileRef = useRef<LType.TileLayer | null>(null);
 
+  const [mapStyle, setMapStyle] = useState<"satellite" | "streets">("satellite");
+  const [drawPoints, setDrawPoints] = useState<[number, number][]>([]);
+  const drawModeRef = useRef(drawMode);
+  drawModeRef.current = drawMode;
+
+  // Clear drawn points whenever drawMode turns off
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (!drawMode) {
+      setDrawPoints([]);
+    }
+  }, [drawMode]);
 
-    const map = L.map(containerRef.current, {
-      center: [49.2331, 28.445],
-      zoom: 12,
-    });
+  // Initialize Leaflet map once
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const L = (await import("leaflet")).default;
+      if (!active || !containerRef.current || mapRef.current) return;
+      leafletRef.current = L;
 
-    const sat = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Esri Satellite • LAN GIS" }
-    ).addTo(map);
+      const map = L.map(containerRef.current, {
+        center: [49.252, 28.365],
+        zoom: 13,
+        zoomControl: true,
+      });
 
-    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "OpenStreetMap • LAN GIS",
-    });
+      const satLayer = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        { attribution: "Esri Satellite • LAN GIS", maxZoom: 19 }
+      );
+      satLayer.addTo(map);
+      baseTileRef.current = satLayer;
 
-    satLayerRef.current = sat;
-    osmLayerRef.current = osm;
-    groupRef.current = L.layerGroup().addTo(map);
-    mapRef.current = map;
+      fieldLayerRef.current = L.layerGroup().addTo(map);
+      drawLayerRef.current = L.layerGroup().addTo(map);
+
+      map.on("click", (ev: LType.LeafletMouseEvent) => {
+        if (!drawModeRef.current) return;
+        setDrawPoints((prev) => [...prev, [ev.latlng.lat, ev.latlng.lng]]);
+      });
+
+      mapRef.current = map;
+    })();
 
     return () => {
-      map.remove();
-      mapRef.current = null;
+      active = false;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
     };
   }, []);
 
+  // Switch tile base layer
   useEffect(() => {
+    const L = leafletRef.current;
     const map = mapRef.current;
-    const sat = satLayerRef.current;
-    const osm = osmLayerRef.current;
-    if (!map || !sat || !osm) return;
-    if (basemap === "sat") {
-      if (map.hasLayer(osm)) map.removeLayer(osm);
-      if (!map.hasLayer(sat)) sat.addTo(map);
-    } else {
-      if (map.hasLayer(sat)) map.removeLayer(sat);
-      if (!map.hasLayer(osm)) osm.addTo(map);
+    if (!L || !map) return;
+    if (baseTileRef.current) {
+      map.removeLayer(baseTileRef.current);
     }
-  }, [basemap]);
+    const nextUrl =
+      mapStyle === "satellite"
+        ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+        : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+    const nextAttr = mapStyle === "satellite" ? "Esri Satellite • LAN GIS" : "OpenStreetMap • LAN GIS";
+    const tile = L.tileLayer(nextUrl, { attribution: nextAttr, maxZoom: 19 });
+    tile.addTo(map);
+    baseTileRef.current = tile;
+  }, [mapStyle]);
 
+  // Render field polygons
   useEffect(() => {
-    const group = groupRef.current;
+    const L = leafletRef.current;
     const map = mapRef.current;
-    if (!group || !map) return;
+    const group = fieldLayerRef.current;
+    if (!L || !map || !group) return;
 
     group.clearLayers();
-    const boundsList: L.LatLngBounds[] = [];
+    const boundsList: LType.LatLngBounds[] = [];
 
-    fields.forEach((f, idx) => {
-      const ndviVal = Number(f.ndvi || 0.75);
-      const color = ndviVal >= 0.8 ? "#22c55e" : ndviVal >= 0.7 ? "#CEFA4D" : "#f59e0b";
-      const isSelected = f.id === selectedId;
-
-      if (f.geojson) {
-        try {
-         const geoLayer = L.geoJSON(f.geojson as unknown as Parameters<typeof L.geoJSON>[0], {
-            style: {
-              color: isSelected ? "#CEFA4D" : color,
-              weight: isSelected ? 3.5 : 1.8,
-              fillOpacity: isSelected ? 0.45 : 0.25,
-            },
-          });
-          geoLayer.on("click", () => onSelect(f.id));
-          geoLayer.bindTooltip(`${f.name} • ${f.crop} • ${f.area_ha} ha • NDVI ${ndviVal}`);
-          geoLayer.addTo(group);
-          const b = geoLayer.getBounds();
-          if (b.isValid()) boundsList.push(b);
-          return;
-        } catch {
-          // fallback below if GeoJSON malformed
-        }
+    fields.forEach((f) => {
+      if (!f.geojson) return;
+      try {
+        const isSelected = f.id === selectedFieldId;
+        const color = CROP_COLORS[f.crop] || "#16A34A";
+        const geoLayer = L.geoJSON(f.geojson as unknown as Parameters<typeof L.geoJSON>[0], {
+          style: {
+            color: isSelected ? "#B9F227" : color,
+            weight: isSelected ? 3.5 : 2,
+            fillColor: color,
+            fillOpacity: isSelected ? 0.42 : 0.25,
+          },
+        });
+        geoLayer.bindTooltip(`${f.name} (${f.crop} • ${f.area_ha} ha)`, { sticky: true });
+        geoLayer.on("click", () => {
+          if (!drawModeRef.current) onSelectField(f.id);
+        });
+        geoLayer.addTo(group);
+        const b = geoLayer.getBounds();
+        if (b.isValid()) boundsList.push(b);
+      } catch {
+        // skip invalid geojson
       }
-
-      const lat = 49.22 + (idx % 3) * 0.015;
-      const lng = 28.42 + Math.floor(idx / 3) * 0.025;
-      const poly = L.polygon(
-        [
-          [lat, lng],
-          [lat + 0.011, lng + 0.002],
-          [lat + 0.01, lng + 0.019],
-          [lat - 0.001, lng + 0.016],
-        ],
-        {
-          color: isSelected ? "#CEFA4D" : color,
-          weight: isSelected ? 3.5 : 1.8,
-          fillOpacity: isSelected ? 0.45 : 0.25,
-        }
-      );
-      poly.on("click", () => onSelect(f.id));
-      poly.bindTooltip(`${f.name} • ${f.crop} • ${f.area_ha} ha • NDVI ${ndviVal}`);
-      poly.addTo(group);
-      boundsList.push(poly.getBounds());
     });
 
-    if (boundsList.length > 0) {
-      const combined = boundsList.reduce(
-        (acc, b) => acc.extend(b),
-        L.latLngBounds(boundsList[0].getSouthWest(), boundsList[0].getNorthEast())
-      );
-      if (combined.isValid()) {
-        map.fitBounds(combined, { padding: [32, 32], maxZoom: 14 });
+    if (boundsList.length > 0 && !drawMode) {
+      const merged = boundsList.reduce((acc, b) => acc.extend(b), boundsList[0]);
+      if (merged.isValid()) {
+        map.fitBounds(merged, { padding: [32, 32], maxZoom: 15 });
       }
     }
-  }, [fields, selectedId, onSelect]);
+  }, [fields, selectedFieldId, onSelectField, drawMode]);
+
+  // Render active drawing vertices & preview polygon
+  useEffect(() => {
+    const L = leafletRef.current;
+    const group = drawLayerRef.current;
+    if (!L || !group) return;
+    group.clearLayers();
+
+    if (drawPoints.length === 0) return;
+
+    drawPoints.forEach((pt, idx) => {
+      L.circleMarker(pt, {
+        radius: 6,
+        color: "#0F172A",
+        fillColor: idx === 0 ? "#B9F227" : "#FFFFFF",
+        fillOpacity: 1,
+        weight: 2,
+      }).addTo(group);
+    });
+
+    if (drawPoints.length >= 2) {
+      L.polyline(drawPoints, { color: "#B9F227", weight: 2.5, dashArray: "6,6" }).addTo(group);
+    }
+    if (drawPoints.length >= 3) {
+      L.polygon(drawPoints, {
+        color: "#B9F227",
+        fillColor: "#B9F227",
+        fillOpacity: 0.28,
+        weight: 2.5,
+      }).addTo(group);
+    }
+  }, [drawPoints]);
+
+  const liveArea = drawPoints.length >= 3 ? buildPolygonGeoJson(drawPoints).areaHa : 0;
 
   return (
-    <div className="relative">
-      <div className="absolute top-3 right-3 z-[400] flex rounded-lg border border-white/20 bg-obsidian/90 p-0.5 text-xs font-mono">
-        <button
-          type="button"
-          onClick={() => setBasemap("sat")}
-          className={`px-2.5 py-1 rounded ${basemap === "sat" ? "bg-volt text-obsidian font-bold" : "text-muted"}`}
-        >
-          Satellite
-        </button>
-        <button
-          type="button"
-          onClick={() => setBasemap("osm")}
-          className={`px-2.5 py-1 rounded ${basemap === "osm" ? "bg-volt text-obsidian font-bold" : "text-muted"}`}
-        >
-          Map
-        </button>
+    <div className="lan-map-shell rounded-2xl overflow-hidden border border-line bg-card shadow-soft">
+      {/* Map toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-card2 text-xs">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMapStyle("satellite")}
+            className={`px-2.5 py-1 rounded-lg font-medium transition ${
+              mapStyle === "satellite"
+                ? "bg-brand text-white shadow-sm"
+                : "bg-card text-muted hover:text-ink border border-line"
+            }`}
+          >
+            🛰️ {uk ? "Супутник" : "Satellite"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapStyle("streets")}
+            className={`px-2.5 py-1 rounded-lg font-medium transition ${
+              mapStyle === "streets"
+                ? "bg-brand text-white shadow-sm"
+                : "bg-card text-muted hover:text-ink border border-line"
+            }`}
+          >
+            🗺️ {uk ? "Карта" : "Streets"}
+          </button>
+        </div>
+
+        {drawMode ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-brand dark:text-brand-volt font-semibold">
+              {uk
+                ? `Точок: ${drawPoints.length} • Площа: ${liveArea} га`
+                : `Points: ${drawPoints.length} • Area: ${liveArea} ha`}
+            </span>
+            <button
+              type="button"
+              disabled={drawPoints.length === 0}
+              onClick={() => setDrawPoints((prev) => prev.slice(0, -1))}
+              className="px-2.5 py-1 rounded-lg border border-line bg-card text-ink disabled:opacity-40"
+            >
+              ↩ {uk ? "Назад" : "Undo"}
+            </button>
+            <button
+              type="button"
+              disabled={drawPoints.length < 3}
+              onClick={() => {
+                const res = buildPolygonGeoJson(drawPoints);
+                onFinishDraw(res.geojson, res.areaHa);
+              }}
+              className="px-3 py-1 rounded-lg bg-brand text-white font-semibold disabled:opacity-40"
+            >
+              ✓ {uk ? "Зберегти контур" : "Finish Contour"}
+            </button>
+            <button
+              type="button"
+              onClick={onCancelDraw}
+              className="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-600 dark:text-rose-400"
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <div className="text-[11px] text-muted">
+            {uk
+              ? "Клікніть по полю для паспорта або натисніть «Намалювати поле»"
+              : "Click a field to inspect or click 'Draw Field' to sketch contour"}
+          </div>
+        )}
       </div>
-      <div ref={containerRef} className="w-full h-[460px] rounded-2xl border border-white/10" />
+
+      {drawMode && (
+        <div className="px-4 py-2 bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200">
+          ✏️{" "}
+          {uk
+            ? "Режим малювання активний: ставте точки по кутах поля прямо на супутниковій карті (мінімум 3 точки), потім натисніть «Зберегти контур»."
+            : "Drawing mode active: click field corners on the satellite map (min 3 points), then click 'Finish Contour'."}
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        className={`w-full h-[460px] ${drawMode ? "cursor-crosshair" : "cursor-grab"}`}
+      />
     </div>
   );
 }

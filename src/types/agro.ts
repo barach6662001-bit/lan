@@ -19,12 +19,6 @@ export interface TenantRecord {
   created_at?: string;
 }
 
-export interface AdminTenantSummary extends TenantRecord {
-  fields_count: number;
-  total_ha: number;
-  members: MemberRecord[];
-}
-
 export interface MemberRecord {
   id: string;
   tenant_id: string;
@@ -32,6 +26,12 @@ export interface MemberRecord {
   user_email: string | null;
   role: AgroRole;
   created_at: string;
+}
+
+export interface AdminTenantSummary extends TenantRecord {
+  fields_count: number;
+  total_ha: number;
+  members: MemberRecord[];
 }
 
 export interface FieldRecord {
@@ -74,6 +74,23 @@ export interface InventoryRecord {
   min_qty: number;
   unit: string;
   unit_price_usd: number;
+  updated_at?: string;
+}
+
+export interface StockReceiptRecord {
+  id: string;
+  tenant_id: string;
+  inventory_item_id: string;
+  qty: number;
+  unit_price_usd: number;
+  total_cost_usd: number;
+  supplier_name?: string | null;
+  invoice_number?: string | null;
+  notes?: string | null;
+  received_at: string;
+  created_by_email?: string | null;
+  created_at: string;
+  inventory_items?: { name: string; unit: string; category: string } | null;
 }
 
 export interface FleetRecord {
@@ -169,4 +186,17 @@ export interface AuditLogRecord {
   actor_email?: string | null;
   action: string;
   created_at: string;
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  tenant_id: string;
+  user_email: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: "Open" | "Resolved";
+  admin_reply?: string | null;
+  created_at: string;
+  tenants?: { name: string } | null;
 }

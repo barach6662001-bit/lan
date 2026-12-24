@@ -1,40 +1,48 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
-import { DICT, type Lang } from "@/lib/i18n";
+import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import { translate, type Lang } from "@/lib/i18n";
 
-interface LangContextValue {
+interface LangCtx {
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (key: string) => string;
 }
 
-const LanguageContext = createContext<LangContextValue>({
+const LanguageContext = createContext<LangCtx>({
   lang: "uk",
   setLang: () => {},
-  t: (k: string) => k,
+  t: (k) => k,
 });
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
+export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("uk");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("lan_lang");
-    if (saved === "uk" || saved === "en") {
-      setLangState(saved);
+    try {
+      const saved = window.localStorage.getItem("lan_lang");
+      if (saved === "en" || saved === "uk") setLangState(saved);
+    } catch {
+      // ignore storage errors
     }
   }, []);
 
   const setLang = (l: Lang) => {
     setLangState(l);
-    window.localStorage.setItem("lan_lang", l);
+    try {
+      window.localStorage.setItem("lan_lang", l);
+    } catch {
+      // ignore
+    }
   };
 
-  const t = (key: string) => DICT[lang][key] || key;
-
-  return <LanguageContext.Provider value={{ lang, setLang, t }}>{children}</LanguageContext.Provider>;
+  return (
+    <LanguageContext.Provider value={{ lang, setLang, t: (k) => translate(lang, k) }}>
+      {children}
+    </LanguageContext.Provider>
+  );
 }
 
-export function useLang(): LangContextValue {
+export function useLang() {
   return useContext(LanguageContext);
 }

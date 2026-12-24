@@ -1,19 +1,24 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { Inter } from "next/font/google";
+import "leaflet/dist/leaflet.css";
 import "./globals.css";
 import { LanguageProvider } from "@/components/LanguageProvider";
+import { ThemeProvider } from "@/components/ThemeProvider";
+
+const inter = Inter({ subsets: ["latin", "cyrillic"] });
 
 export const metadata: Metadata = {
-  title: "LAN / ЛАН — Enterprise Agro-OS",
-  description: "Production Multi-Tenant Agro-ERP SaaS Platform",
-  manifest: "/manifest.json",
+  title: "ЛАН OS — Операційна система агробізнесу",
+  description: "Точний облік полів, складу ТМЦ, вагової, P&L та інтеграція 1С/BAS для агропідприємств.",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="uk">
-      <body className="antialiased selection:bg-volt selection:text-obsidian">
-        <LanguageProvider>{children}</LanguageProvider>
+    <html lang="uk" suppressHydrationWarning>
+      <body className={`${inter.className} min-h-screen bg-canvas text-ink antialiased`}>
+        <ThemeProvider>
+          <LanguageProvider>{children}</LanguageProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

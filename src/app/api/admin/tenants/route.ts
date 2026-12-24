@@ -95,7 +95,6 @@ export async function POST(req: NextRequest) {
     action: `Super Admin created enterprise "${tenant.name}" (limit: ${tenant.max_hectares} ha)`,
   });
 
-  // Optionally provision initial client Owner user right away
   let provisionedOwner: string | null = null;
   if (body.owner_email && body.owner_email.trim()) {
     const targetEmail = body.owner_email.trim().toLowerCase();
@@ -108,7 +107,7 @@ export async function POST(req: NextRequest) {
       if (!pwd) {
         return NextResponse.json({
           tenant,
-          warning: "Enterprise created, but client password must be at least 6 characters to create a new user.",
+          warning: "Підприємство створено, але пароль клієнта має містити мінімум 6 символів.",
         });
       }
       const { data: created, error: createErr } = await ctx.service.auth.admin.createUser({
@@ -119,7 +118,7 @@ export async function POST(req: NextRequest) {
       if (createErr || !created.user) {
         return NextResponse.json({
           tenant,
-          warning: `Enterprise created, user error: ${createErr?.message || "failed"}`,
+          warning: `Підприємство створено, але помилка юзера: ${createErr?.message || "failed"}`,
         });
       }
       targetUserId = created.user.id;

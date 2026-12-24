@@ -143,5 +143,5 @@ CREATE POLICY "tenants_super_admin_all" ON public.tenants
 -- 8. REGISTER YOUR SUPER ADMIN EMAIL BELOW (CHANGE TO YOUR REAL EMAIL!)
 -- =====================================================================
 INSERT INTO public.platform_admins (email)
-VALUES ('YOUR_ADMIN_EMAIL@EXAMPLE.COM')
+VALUES ('barach6662001@gmail.com')
 ON CONFLICT (email) DO NOTHING;
