@@ -76,7 +76,7 @@ export default function FieldMap({ fields, selectedId, onSelect }: FieldMapProps
 
       if (f.geojson) {
         try {
-          const geoLayer = L.geoJSON(f.geojson as Parameters<typeof L.geoJSON>[0], {
+         const geoLayer = L.geoJSON(f.geojson as unknown as Parameters<typeof L.geoJSON>[0], {
             style: {
               color: isSelected ? "#CEFA4D" : color,
               weight: isSelected ? 3.5 : 1.8,
